@@ -182,6 +182,45 @@ export interface SearchPlayerItem {
   [key: string]: unknown;
 }
 
+export interface BoxHistoryStat {
+  stat: string;
+  value: string | number;
+}
+
+export interface BoxHistoryServer {
+  key: string;
+  value: string;
+}
+
+export interface BoxHistoryHitbox {
+  head?: number;
+  chest?: number;
+  stomach?: number;
+  leftArm?: number;
+  rightArm?: number;
+  leftLeg?: number;
+  rightLeg?: number;
+}
+
+export interface BoxHistoryFilterResponse {
+  servers?: BoxHistoryServer[];
+  stat?: BoxHistoryStat[];
+  matches?: {
+    wins: number;
+    loss: number;
+    matches: number;
+  };
+  character?: {
+    totalHits?: number;
+    hitbox?: BoxHistoryHitbox;
+  };
+  monthMatches?: Array<Record<string, unknown>>;
+}
+
+export interface BoxHistoryResponse extends BoxHistoryFilterResponse {
+  months?: string[];
+}
+
 export interface LogEntry {
   id: number;
   timestamp: string;

@@ -7,8 +7,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Database,
-  Info,
   LayoutGrid,
   List,
   Medal,

@@ -165,6 +165,52 @@ pub async fn search_players(
     })
 }
 
+async fn get_json_endpoint(cookies: &AuthCookies, url: &str, label: &str) -> Result<Value, String> {
+    let client = build_client(cookies)?;
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Falha na requisição GET {url}: {e}"))?;
+
+    let status = resp.status();
+    let final_url = resp.url().to_string();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("Erro ao ler resposta de {label}: {e}"))?;
+
+    if !status.is_success() {
+        return Err(format!(
+            "GET {final_url} retornou HTTP {}: {}",
+            status.as_u16(),
+            body.chars().take(300).collect::<String>()
+        ));
+    }
+
+    serde_json::from_str::<Value>(&body).map_err(|e| {
+        format!(
+            "Erro ao decodificar JSON de {label}: {e} | Body len: {} | Body: {}",
+            body.len(),
+            body.chars().take(300).collect::<String>()
+        )
+    })
+}
+
+pub async fn fetch_box_history(cookies: &AuthCookies, player_id: &str) -> Result<Value, String> {
+    let url = format!("https://gamersclub.com.br/api/box/history/{player_id}");
+    get_json_endpoint(cookies, &url, "box/history").await
+}
+
+pub async fn fetch_box_history_by_month(
+    cookies: &AuthCookies,
+    player_id: &str,
+    month: &str,
+) -> Result<Value, String> {
+    let url = format!("https://gamersclub.com.br/api/box/historyFilterDate/{player_id}/{month}");
+    get_json_endpoint(cookies, &url, "box/historyFilterDate").await
+}
+
 pub async fn fetch_full_player_profile(
     cookies: &AuthCookies,
 ) -> Result<PlayerProfileBundle, String> {

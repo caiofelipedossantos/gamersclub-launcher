@@ -26,6 +26,7 @@ import {
   Zap,
 } from "lucide-vue-next";
 import DebuggerView from "./components/DebuggerView.vue";
+import MatchHistoryView from "./components/MatchHistoryView.vue";
 import PlayerProfileView from "./components/PlayerProfileView.vue";
 import PlayerSearchView from "./components/PlayerSearchView.vue";
 import {
@@ -46,7 +47,7 @@ import type {
   PlayerProfileBundle,
 } from "./types/gc";
 
-type TabView = "lobby" | "injection" | "logs" | "debuger" | "profile" | "search";
+type TabView = "lobby" | "injection" | "logs" | "debuger" | "profile" | "search" | "matches";
 
 interface LobbyItem {
   id: number;
@@ -665,9 +666,13 @@ onUnmounted(() => {
             <LayoutDashboard :size="18" />
             <span>Início</span>
           </button>
-          <button class="sidebar-btn" @click="notify('Partidas recentes em breve.', 'info')">
+          <button
+            class="sidebar-btn"
+            :class="{ active: activeView === 'matches' }"
+            @click="activeView = 'matches'"
+          >
             <Swords :size="18" />
-            <span>Partidas</span>
+            <span>Estatísticas</span>
           </button>
           <button class="sidebar-btn" @click="notify('Rankings competitivos em breve.', 'info')">
             <Trophy :size="18" />
@@ -1125,6 +1130,15 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
+
+        <!-- HISTÓRICO DE PARTIDAS (/api/box/history) -->
+        <MatchHistoryView
+          v-else-if="activeView === 'matches'"
+          :player-id="profile?.playerId ?? null"
+          :is-authenticated="isAuthenticated"
+          @notify="(msg, type) => notify(msg, type ?? 'info')"
+          @open-debuger="activeView = 'debuger'"
+        />
 
         <!-- BUSCA DE JOGADORES (pesquisa.html) -->
         <PlayerSearchView

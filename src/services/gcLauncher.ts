@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AuthCookies,
   AuthStatusEvent,
+  BoxHistoryFilterResponse,
+  BoxHistoryResponse,
   PersistedSession,
   PlayerCard,
   PlayerProfileBundle,
@@ -50,6 +52,17 @@ export async function searchPlayers(
   payload: SearchPlayersRequest
 ): Promise<Record<string, unknown>> {
   return invoke("search_players_cmd", { payload });
+}
+
+export async function getBoxHistory(playerId: string): Promise<BoxHistoryResponse> {
+  return invoke("get_box_history", { playerId });
+}
+
+export async function getBoxHistoryByMonth(
+  playerId: string,
+  month: string
+): Promise<BoxHistoryFilterResponse> {
+  return invoke("get_box_history_by_month", { playerId, month });
 }
 
 export async function fetchPlayerProfile(): Promise<PlayerProfileBundle> {
