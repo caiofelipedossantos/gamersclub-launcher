@@ -48,6 +48,23 @@ pub struct PlayerProfileBundle {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchPlayersRequest {
+    #[serde(rename = "perPage")]
+    pub per_page: u32,
+    pub page: u32,
+    pub keyword: String,
+    pub role: String,
+    pub badge: String,
+    pub medal: String,
+    pub min_level: u32,
+    pub max_level: u32,
+    pub is_available: Option<bool>,
+    pub is_banned: bool,
+    pub is_official: bool,
+    pub gender: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatusEvent {
     pub stage: String,

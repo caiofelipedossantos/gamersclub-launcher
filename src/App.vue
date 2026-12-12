@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
   Activity,
@@ -10,27 +9,29 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Crosshair,
-  Gamepad2,
+  Code2,
   Info,
+  LayoutDashboard,
   LoaderCircle,
-  Minus,
   RadioTower,
+  Search,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
-  Square,
   Swords,
   Trophy,
+  UserRound,
   Users,
-  UsersRound,
   X,
   Zap,
 } from "lucide-vue-next";
 import DebuggerView from "./components/DebuggerView.vue";
 import PlayerProfileView from "./components/PlayerProfileView.vue";
+import PlayerSearchView from "./components/PlayerSearchView.vue";
 import {
   clearGcCookies,
   fetchPlayerProfile,
+  getPlayerCard,
   onAuthStatus,
   onAuthSuccess,
   restoreSession,
@@ -41,10 +42,11 @@ import {
 import type {
   AuthCookies,
   LogEntry,
+  PlayerCard,
   PlayerProfileBundle,
 } from "./types/gc";
 
-type TabView = "lobby" | "injection" | "logs" | "debuger" | "profile";
+type TabView = "lobby" | "injection" | "logs" | "debuger" | "profile" | "search";
 
 interface LobbyItem {
   id: number;
@@ -75,6 +77,7 @@ const initialLobbies: LobbyItem[] = [
 ];
 
 const activeView = ref<TabView>("lobby");
+const devMenuOpen = ref(false);
 const searchQuery = ref("");
 
 // Prototype orchestration state
@@ -115,10 +118,13 @@ const authStage = ref<string>("idle");
 const authMessage = ref<string>("Desconectado. Clique em Entrar com a Steam.");
 const loadingProfile = ref(false);
 const clearingCookies = ref(false);
+const viewedPlayerCard = ref<PlayerCard | null>(null);
+const viewedIsOwnProfile = ref(true);
 
 let unlistenStatus: UnlistenFn | null = null;
 let unlistenSuccess: UnlistenFn | null = null;
 
+const isAuthenticated = computed(() => Boolean(cookies.value?.cookieHeader));
 const realPlayer = computed(() => profile.value?.rankedEligibility.data.player ?? null);
 const playerCard = computed(() => profile.value?.playerCard ?? null);
 const playerDisplayName = computed(() => {
@@ -262,7 +268,32 @@ function openOwnProfile() {
     activeView.value = "debuger";
     return;
   }
+  viewedPlayerCard.value = null;
+  viewedIsOwnProfile.value = true;
   activeView.value = "profile";
+}
+
+async function openOtherPlayerProfile(playerId: string) {
+  loadingProfile.value = true;
+  addLog("info", `Consultando GET /api/player-card/${playerId}...`);
+  try {
+    const card = await getPlayerCard(playerId);
+    viewedPlayerCard.value = card;
+    viewedIsOwnProfile.value = playerId === profile.value?.playerId;
+    activeView.value = "profile";
+    addLog("success", `Perfil do jogador #${playerId} carregado.`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    notify(`Erro ao carregar perfil #${playerId}: ${msg}`, "error");
+    addLog("error", `Falha ao carregar /api/player-card/${playerId}`, msg);
+  } finally {
+    loadingProfile.value = false;
+  }
+}
+
+function selectDevView(view: "injection" | "logs" | "debuger") {
+  activeView.value = view;
+  devMenuOpen.value = false;
 }
 
 function joinLobby(lobby: LobbyItem) {
@@ -292,30 +323,6 @@ function confirmJoin() {
 function clearLogs() {
   logs.value = [];
   notify("Logs da sessão limpos.", "info");
-}
-
-async function minimizeWindow() {
-  try {
-    await getCurrentWindow().minimize();
-  } catch {
-    notify("Minimizar disponível no executável Tauri.", "info");
-  }
-}
-
-async function toggleMaximizeWindow() {
-  try {
-    await getCurrentWindow().toggleMaximize();
-  } catch {
-    notify("Maximizar disponível no executável Tauri.", "info");
-  }
-}
-
-async function closeWindow() {
-  try {
-    await getCurrentWindow().close();
-  } catch {
-    notify("Fechar disponível no executável Tauri.", "info");
-  }
 }
 
 // Real Auth & API Handlers
@@ -447,42 +454,117 @@ onUnmounted(() => {
 
 <template>
   <div class="app-shell" :class="{ 'focus-mode': focusMode }">
-    <!-- Custom desktop titlebar -->
-    <header class="titlebar" data-tauri-drag-region>
-      <div class="titlebar-left">
-        <div class="brand-icon">
-          <Crosshair :size="15" />
+    <!-- Header -->
+    <header class="titlebar" style="height: 54px; padding: 0 18px; background: #141518">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div
+          style="
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: #f5a623;
+            color: #171717;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            font-size: 15px;
+            font-style: italic;
+            flex-shrink: 0;
+          "
+        >
+          GC
         </div>
-        <div style="display: flex; align-items: baseline; gap: 8px">
-          <span class="brand-title">GC HUB <span style="color: #a3e635">//</span> LAUNCHER</span>
-          <span class="mono brand-version">v1.0.0-tauri</span>
+        <div style="line-height: 1.15">
+          <div style="font-weight: 900; letter-spacing: 0.12em; font-size: 13px; color: #f4f4f5">
+            GAMERS<span style="color: #f5a623">CLUB</span>
+          </div>
+          <div style="font-size: 9px; letter-spacing: 0.22em; color: #92949b; margin-top: 2px">
+            COMPETITIVE HUB
+          </div>
         </div>
       </div>
 
-      <nav class="nav-tabs">
-        <button class="tab" :class="{ active: activeView === 'lobby' }" @click="activeView = 'lobby'">
-          LOBBY GC
+      <nav class="nav-tabs" style="gap: 4px">
+        <button
+          class="tab"
+          style="height: 54px"
+          :class="{ active: activeView === 'lobby' }"
+          @click="activeView = 'lobby'; devMenuOpen = false"
+        >
+          LOBBY
         </button>
-        <button class="tab" :class="{ active: activeView === 'injection' }" @click="activeView = 'injection'">
-          CONFIG. DE INJEÇÃO
-        </button>
-        <button class="tab" :class="{ active: activeView === 'logs' }" @click="activeView = 'logs'">
-          LOGS DO SISTEMA
-        </button>
-        <button class="tab" :class="{ active: activeView === 'debuger' }" @click="activeView = 'debuger'">
-          DEBUGER
-        </button>
+
+        <div style="position: relative; height: 100%; display: flex; align-items: center">
+          <button
+            class="tab"
+            style="height: 54px; display: inline-flex; align-items: center; gap: 6px"
+            :class="{ active: activeView === 'injection' || activeView === 'logs' || activeView === 'debuger' }"
+            @click="devMenuOpen = !devMenuOpen"
+          >
+            <Code2 :size="14" />
+            <span>DESENVOLVEDOR</span>
+            <ChevronDown :size="13" />
+          </button>
+
+          <div
+            v-if="devMenuOpen"
+            class="panel"
+            style="
+              position: absolute;
+              top: 52px;
+              right: 0;
+              min-width: 200px;
+              padding: 6px;
+              z-index: 60;
+              display: flex;
+              flex-direction: column;
+              gap: 3px;
+              box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+            "
+          >
+            <button
+              class="sidebar-btn"
+              style="font-size: 12px; padding: 8px 10px"
+              :class="{ active: activeView === 'injection' }"
+              @click="selectDevView('injection')"
+            >
+              Config. de Injeção
+            </button>
+            <button
+              class="sidebar-btn"
+              style="font-size: 12px; padding: 8px 10px"
+              :class="{ active: activeView === 'logs' }"
+              @click="selectDevView('logs')"
+            >
+              Logs do Sistema
+            </button>
+            <button
+              class="sidebar-btn"
+              style="font-size: 12px; padding: 8px 10px"
+              :class="{ active: activeView === 'debuger' }"
+              @click="selectDevView('debuger')"
+            >
+              Debuger
+            </button>
+          </div>
+        </div>
       </nav>
 
-      <div class="window-controls">
-        <button class="window-btn" title="Minimizar" @click="minimizeWindow">
-          <Minus :size="15" />
-        </button>
-        <button class="window-btn" title="Maximizar" @click="toggleMaximizeWindow">
-          <Square :size="13" />
-        </button>
-        <button class="window-btn close" title="Fechar" @click="closeWindow">
-          <X :size="15" />
+      <div style="display: flex; align-items: center; gap: 10px">
+        <button
+          class="btn-secondary"
+          style="
+            border-color: rgba(245, 166, 35, 0.35);
+            color: #f5a623;
+            background: rgba(245, 166, 35, 0.08);
+            padding: 8px 14px;
+            font-size: 12px;
+          "
+          @click="activeView = 'search'; devMenuOpen = false"
+        >
+          <Search :size="14" />
+          Buscar jogadores
         </button>
       </div>
     </header>
@@ -574,47 +656,50 @@ onUnmounted(() => {
     <!-- Main app surface -->
     <main class="main-surface">
       <aside class="sidebar">
-        <div class="sidebar-head">
-          <div style="display: flex; align-items: center; gap: 8px; color: #e2e8f0">
-            <Gamepad2 :size="16" style="color: #a3e635" />
-            <span style="font-size: 10px; font-weight: 800; letter-spacing: 0.16em">GAMERS CLUB</span>
-          </div>
-          <div class="mono" style="font-size: 8px; color: #475569; margin-top: 4px; padding-left: 24px">
-            COMPETITIVE NETWORK
-          </div>
-        </div>
-
         <div class="sidebar-menu">
-          <div class="tag" style="color: #475569; padding: 8px">MENU PRINCIPAL</div>
           <button
             class="sidebar-btn"
             :class="{ active: activeView === 'lobby' }"
             @click="activeView = 'lobby'"
           >
-            <Users :size="15" />
-            <span>Salas &amp; Lobbies</span>
-            <span
-              style="
-                margin-left: auto;
-                width: 6px;
-                height: 6px;
-                border-radius: 999px;
-                background: #a3e635;
-              "
-            ></span>
+            <LayoutDashboard :size="18" />
+            <span>Início</span>
           </button>
           <button class="sidebar-btn" @click="notify('Partidas recentes em breve.', 'info')">
-            <Swords :size="15" />
+            <Swords :size="18" />
             <span>Partidas</span>
           </button>
-          <button class="sidebar-btn" @click="notify('Ranking competitivo em breve.', 'info')">
-            <Trophy :size="15" />
-            <span>Ranking</span>
+          <button class="sidebar-btn" @click="notify('Rankings competitivos em breve.', 'info')">
+            <Trophy :size="18" />
+            <span>Rankings</span>
           </button>
-          <button class="sidebar-btn" @click="notify('Lista de amigos em breve.', 'info')">
-            <UsersRound :size="15" />
-            <span>Amigos</span>
-            <span class="mono" style="margin-left: auto; font-size: 9px; color: #475569">12</span>
+          <button
+            class="sidebar-btn"
+            :class="{ active: activeView === 'search' }"
+            @click="activeView = 'search'"
+          >
+            <Users :size="18" />
+            <span>Jogadores</span>
+          </button>
+
+          <div
+            style="
+              padding: 16px 12px 6px;
+              font-size: 10px;
+              text-transform: uppercase;
+              letter-spacing: 0.2em;
+              color: #92949b;
+            "
+          >
+            Conta
+          </div>
+          <button
+            class="sidebar-btn"
+            :class="{ active: activeView === 'profile' }"
+            @click="openOwnProfile"
+          >
+            <UserRound :size="18" />
+            <span>Meu perfil</span>
           </button>
         </div>
 
@@ -629,7 +714,7 @@ onUnmounted(() => {
                 height: 34px;
                 border-radius: 999px;
                 object-fit: cover;
-                border: 1px solid rgba(163, 230, 53, 0.45);
+                border: 1px solid rgba(245, 166, 35, 0.45);
                 flex-shrink: 0;
               "
             />
@@ -642,9 +727,9 @@ onUnmounted(() => {
                   display: flex;
                   align-items: center;
                   gap: 4px;
-                  font-size: 11px;
-                  font-weight: 700;
-                  color: #e2e8f0;
+                  font-size: 12px;
+                  font-weight: 600;
+                  color: #f4f4f5;
                 "
               >
                 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
@@ -657,21 +742,26 @@ onUnmounted(() => {
                   style="color: #38bdf8; flex-shrink: 0"
                 />
               </div>
-              <div
-                class="mono"
-                style="font-size: 8px; color: #a3e635; margin-top: 2px"
-              >
+              <div style="font-size: 10px; color: #92949b; margin-top: 2px">
                 <template v-if="realPlayer">
-                  NÍVEL {{ playerLevel }} · {{ playerIsPrime ? "PRIME" : "FREE" }}
-                  <span v-if="playerIsVerified" style="color: #38bdf8"> · VERIFICADO</span>
+                  Nível {{ playerLevel }} · {{ playerIsPrime ? "Prime" : "Free" }}
                 </template>
                 <template v-else>
-                  CLIQUE P/ DEBUGER
+                  Clique p/ entrar
                 </template>
               </div>
             </div>
-            <ChevronDown :size="14" style="color: #475569; margin-left: auto; flex-shrink: 0" />
+            <ChevronDown :size="15" style="color: #92949b; margin-left: auto; flex-shrink: 0" />
           </div>
+
+          <button
+            class="sidebar-btn"
+            :class="{ active: activeView === 'injection' }"
+            @click="activeView = 'injection'"
+          >
+            <Settings :size="18" />
+            <span>Configurações</span>
+          </button>
         </div>
       </aside>
 
@@ -1036,13 +1126,22 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- BUSCA DE JOGADORES (pesquisa.html) -->
+        <PlayerSearchView
+          v-else-if="activeView === 'search'"
+          :is-authenticated="isAuthenticated"
+          @open-profile="openOtherPlayerProfile"
+          @notify="(msg, type) => notify(msg, type ?? 'info')"
+          @open-debuger="activeView = 'debuger'"
+        />
+
         <!-- PERFIL DO JOGADOR (componente reutilizável) -->
         <PlayerProfileView
           v-else-if="activeView === 'profile'"
-          :player-card="playerCard"
-          :is-own-profile="true"
+          :player-card="viewedPlayerCard ?? playerCard"
+          :is-own-profile="viewedIsOwnProfile"
           :loading="loadingProfile"
-          @back="activeView = 'lobby'"
+          @back="activeView = viewedPlayerCard ? 'search' : 'lobby'"
           @notify="(msg) => notify(msg, 'info')"
           @open-debuger="activeView = 'debuger'"
         />

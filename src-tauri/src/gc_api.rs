@@ -1,4 +1,6 @@
-use crate::models::{AuthCookies, PlayerProfileBundle, RankedEligibilityResponse};
+use crate::models::{
+    AuthCookies, PlayerProfileBundle, RankedEligibilityResponse, SearchPlayersRequest,
+};
 use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE, COOKIE, ORIGIN, REFERER, USER_AGENT,
 };
@@ -119,6 +121,45 @@ pub async fn fetch_player_card(
     serde_json::from_str::<Value>(&body).map_err(|e| {
         format!(
             "Erro ao decodificar JSON de player-card: {e} | Body: {}",
+            body.chars().take(300).collect::<String>()
+        )
+    })
+}
+
+pub async fn search_players(
+    cookies: &AuthCookies,
+    payload: &SearchPlayersRequest,
+) -> Result<Value, String> {
+    let client = build_client(cookies)?;
+    let url = "https://gamersclub.com.br/api/search/players";
+
+    let resp = client
+        .post(url)
+        .header(REFERER, "https://gamersclub.com.br/discover")
+        .json(payload)
+        .send()
+        .await
+        .map_err(|e| format!("Falha na requisição POST {url}: {e}"))?;
+
+    let status = resp.status();
+    let final_url = resp.url().to_string();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("Erro ao ler resposta de search/players: {e}"))?;
+
+    if !status.is_success() {
+        return Err(format!(
+            "POST {final_url} retornou HTTP {}: {}",
+            status.as_u16(),
+            body.chars().take(300).collect::<String>()
+        ));
+    }
+
+    serde_json::from_str::<Value>(&body).map_err(|e| {
+        format!(
+            "Erro ao decodificar JSON de search/players: {e} | Body len: {} | Body: {}",
+            body.len(),
             body.chars().take(300).collect::<String>()
         )
     })

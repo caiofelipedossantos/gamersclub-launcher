@@ -124,6 +124,64 @@ export interface PersistedSession {
   cachedProfile?: PlayerProfileBundle | null;
 }
 
+export interface SearchPlayersRequest {
+  perPage: number;
+  page: number;
+  keyword: string;
+  role: string;
+  badge: string;
+  medal: string;
+  min_level: number;
+  max_level: number;
+  is_available: boolean | null;
+  is_banned: boolean;
+  is_official: boolean;
+  gender: string;
+}
+
+export interface SearchPlayerRole {
+  id?: number;
+  name: string;
+  order?: number;
+}
+
+export interface SearchPlayerItem {
+  id: string | number;
+  nick: string;
+  avatar?: string;
+  level?: number;
+  nationality?: string | null;
+  is_verified?: boolean;
+  is_official?: boolean;
+  is_banned?: boolean;
+  is_vac_ban?: boolean;
+  is_subscriber?: boolean;
+  is_online?: boolean;
+  is_available?: boolean;
+  is_current_user?: boolean;
+  friend_status?: number | null;
+  featured_medal?: {
+    id?: number;
+    name?: string;
+    image?: string;
+  } | null;
+  medals?: Array<Record<string, unknown>> | number;
+  roles?: Array<SearchPlayerRole | string>;
+  stats?: {
+    kdr?: number;
+    accuracy?: number;
+    hs?: number;
+  } | null;
+  reputation?: number;
+  teams?: Array<{
+    id?: string;
+    name?: string;
+    tag?: string;
+    avatar?: string;
+  }>;
+  [key: string]: unknown;
+}
+
 export interface LogEntry {
   id: number;
   timestamp: string;

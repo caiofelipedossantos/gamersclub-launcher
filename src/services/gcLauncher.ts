@@ -4,8 +4,10 @@ import type {
   AuthCookies,
   AuthStatusEvent,
   PersistedSession,
+  PlayerCard,
   PlayerProfileBundle,
   RankedEligibilityResponse,
+  SearchPlayersRequest,
 } from "../types/gc";
 
 export async function startSteamLogin(): Promise<void> {
@@ -40,8 +42,14 @@ export async function getRankedEligibility(): Promise<RankedEligibilityResponse>
   return invoke("get_ranked_eligibility");
 }
 
-export async function getPlayerCard(playerId: string): Promise<Record<string, unknown>> {
+export async function getPlayerCard(playerId: string): Promise<PlayerCard> {
   return invoke("get_player_card", { playerId });
+}
+
+export async function searchPlayers(
+  payload: SearchPlayersRequest
+): Promise<Record<string, unknown>> {
+  return invoke("search_players_cmd", { payload });
 }
 
 export async function fetchPlayerProfile(): Promise<PlayerProfileBundle> {
