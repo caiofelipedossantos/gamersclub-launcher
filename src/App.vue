@@ -27,6 +27,7 @@ import {
   Zap,
 } from "lucide-vue-next";
 import DebuggerView from "./components/DebuggerView.vue";
+import PlayerProfileView from "./components/PlayerProfileView.vue";
 import {
   clearGcCookies,
   fetchPlayerProfile,
@@ -43,7 +44,7 @@ import type {
   PlayerProfileBundle,
 } from "./types/gc";
 
-type TabView = "lobby" | "injection" | "logs" | "debuger";
+type TabView = "lobby" | "injection" | "logs" | "debuger" | "profile";
 
 interface LobbyItem {
   id: number;
@@ -254,6 +255,14 @@ function toggleAuto() {
 function toggleStats() {
   statsEnabled.value = !statsEnabled.value;
   notify(`Stats Avançados ${statsEnabled.value ? "ativado" : "desativado"}.`, "info");
+}
+
+function openOwnProfile() {
+  if (!playerCard.value && !realPlayer.value) {
+    activeView.value = "debuger";
+    return;
+  }
+  activeView.value = "profile";
 }
 
 function joinLobby(lobby: LobbyItem) {
@@ -610,7 +619,7 @@ onUnmounted(() => {
         </div>
 
         <div class="sidebar-footer">
-          <div class="profile-chip" style="cursor: pointer" @click="activeView = 'debuger'">
+          <div class="profile-chip" style="cursor: pointer" @click="openOwnProfile">
             <img
               v-if="playerAvatarUrl"
               :src="playerAvatarUrl"
@@ -1026,6 +1035,17 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
+
+        <!-- PERFIL DO JOGADOR (componente reutilizável) -->
+        <PlayerProfileView
+          v-else-if="activeView === 'profile'"
+          :player-card="playerCard"
+          :is-own-profile="true"
+          :loading="loadingProfile"
+          @back="activeView = 'lobby'"
+          @notify="(msg) => notify(msg, 'info')"
+          @open-debuger="activeView = 'debuger'"
+        />
 
         <!-- DEBUGER (recurso atual migrado) -->
         <DebuggerView
