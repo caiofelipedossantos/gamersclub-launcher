@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AuthCookies,
   AuthStatusEvent,
+  PersistedSession,
   PlayerProfileBundle,
   RankedEligibilityResponse,
 } from "../types/gc";
@@ -13,6 +14,10 @@ export async function startSteamLogin(): Promise<void> {
 
 export async function syncLoginWindowCookies(): Promise<AuthCookies> {
   return invoke("sync_login_window_cookies");
+}
+
+export async function restoreSession(): Promise<PersistedSession | null> {
+  return invoke("restore_session");
 }
 
 export async function getSessionCookies(): Promise<AuthCookies | null> {

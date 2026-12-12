@@ -1,4 +1,5 @@
 use crate::models::{AppState, AuthCookies, AuthStatusEvent};
+use crate::storage::{delete_persisted_session, save_persisted_session};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -231,12 +232,16 @@ pub async fn sync_active_cdp_cookies(app: &AppHandle) -> Result<AuthCookies, Str
 }
 
 pub async fn clear_gamersclub_cookies(app: &AppHandle) -> Result<usize, String> {
-    // Limpa a sessão em memória primeiro
+    // Limpa a sessão em memória e o arquivo persistido
     if let Some(state) = app.try_state::<AppState>() {
         if let Ok(mut guard) = state.auth.lock() {
             *guard = None;
         }
+        if let Ok(mut guard) = state.cached_profile.lock() {
+            *guard = None;
+        }
     }
+    let _ = delete_persisted_session(app);
 
     // Se já houver um Chrome aberto pelo launcher, limpa via CDP Network.clearBrowserCookies
     let active_port = ACTIVE_CDP_PORT
@@ -428,6 +433,12 @@ pub fn open_steam_login_window(app: AppHandle) -> Result<(), String> {
                     if let Ok(mut guard) = state.auth.lock() {
                         *guard = Some(cookies.clone());
                     }
+                    let cached = state
+                        .cached_profile
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone());
+                    let _ = save_persisted_session(&app, &cookies, cached.as_ref());
                 }
 
                 emit_status(

@@ -30,9 +30,9 @@ import DebuggerView from "./components/DebuggerView.vue";
 import {
   clearGcCookies,
   fetchPlayerProfile,
-  getSessionCookies,
   onAuthStatus,
   onAuthSuccess,
+  restoreSession,
   setManualCookies,
   startSteamLogin,
   syncLoginWindowCookies,
@@ -119,6 +119,23 @@ let unlistenStatus: UnlistenFn | null = null;
 let unlistenSuccess: UnlistenFn | null = null;
 
 const realPlayer = computed(() => profile.value?.rankedEligibility.data.player ?? null);
+const playerCard = computed(() => profile.value?.playerCard ?? null);
+const playerDisplayName = computed(() => {
+  if (playerCard.value?.playerNick) return playerCard.value.playerNick;
+  if (playerCard.value?.name) return playerCard.value.name;
+  if (realPlayer.value) return `Player #${realPlayer.value.id}`;
+  return "Desconectado";
+});
+const playerLevel = computed(
+  () => playerCard.value?.level ?? realPlayer.value?.level ?? "-"
+);
+const playerIsPrime = computed(
+  () => playerCard.value?.isPrime ?? realPlayer.value?.prime ?? false
+);
+const playerIsVerified = computed(
+  () => playerCard.value?.verified ?? realPlayer.value?.verified ?? false
+);
+const playerAvatarUrl = computed(() => playerCard.value?.avatar ?? null);
 const allServicesReady = computed(() => steamConnected.value && acActive.value && csRunning.value);
 
 const filteredLobbies = computed(() => {
@@ -390,12 +407,22 @@ onMounted(async () => {
   });
 
   try {
-    const existing = await getSessionCookies();
-    if (existing) {
-      cookies.value = existing;
+    const saved = await restoreSession();
+    if (saved) {
+      cookies.value = saved.cookies;
       authStage.value = "authenticated";
-      authMessage.value = "Sessão ativa restaurada.";
+      authMessage.value = "Sessão restaurada dos cookies salvos.";
       steamConnected.value = true;
+
+      if (saved.cachedProfile) {
+        profile.value = saved.cachedProfile;
+        addLog(
+          "success",
+          `Dados em cache carregados para Player #${saved.cachedProfile.playerId}.`
+        );
+      }
+
+      // Atualiza dados dinâmicos em segundo plano usando os cookies armazenados
       await handleFetchProfile();
     }
   } catch {
@@ -584,22 +611,57 @@ onUnmounted(() => {
 
         <div class="sidebar-footer">
           <div class="profile-chip" style="cursor: pointer" @click="activeView = 'debuger'">
-            <div class="avatar-circle">
-              {{ realPlayer ? "GC" : "CF" }}
+            <img
+              v-if="playerAvatarUrl"
+              :src="playerAvatarUrl"
+              :alt="playerDisplayName"
+              style="
+                width: 34px;
+                height: 34px;
+                border-radius: 999px;
+                object-fit: cover;
+                border: 1px solid rgba(163, 230, 53, 0.45);
+                flex-shrink: 0;
+              "
+            />
+            <div v-else class="avatar-circle">
+              {{ realPlayer ? playerDisplayName.slice(0, 2).toUpperCase() : "CF" }}
             </div>
-            <div style="min-width: 0">
-              <div style="font-size: 10px; font-weight: 700; color: #e2e8f0">
-                {{ realPlayer ? `Player #${realPlayer.id}` : "Desconectado" }}
+            <div style="min-width: 0; flex: 1">
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 4px;
+                  font-size: 11px;
+                  font-weight: 700;
+                  color: #e2e8f0;
+                "
+              >
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                  {{ playerDisplayName }}
+                </span>
+                <CheckCircle2
+                  v-if="realPlayer && playerIsVerified"
+                  :size="12"
+                  title="Verificado"
+                  style="color: #38bdf8; flex-shrink: 0"
+                />
               </div>
-              <div class="mono" style="font-size: 8px; color: #a3e635">
-                {{
-                  realPlayer
-                    ? `NÍVEL ${realPlayer.level ?? "-"} · ${realPlayer.prime ? "PRIME" : "FREE"}`
-                    : "CLIQUE P/ DEBUGER"
-                }}
+              <div
+                class="mono"
+                style="font-size: 8px; color: #a3e635; margin-top: 2px"
+              >
+                <template v-if="realPlayer">
+                  NÍVEL {{ playerLevel }} · {{ playerIsPrime ? "PRIME" : "FREE" }}
+                  <span v-if="playerIsVerified" style="color: #38bdf8"> · VERIFICADO</span>
+                </template>
+                <template v-else>
+                  CLIQUE P/ DEBUGER
+                </template>
               </div>
             </div>
-            <ChevronDown :size="14" style="color: #475569; margin-left: auto" />
+            <ChevronDown :size="14" style="color: #475569; margin-left: auto; flex-shrink: 0" />
           </div>
         </div>
       </aside>

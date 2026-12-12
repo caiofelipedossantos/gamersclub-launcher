@@ -57,12 +57,14 @@ pub struct AuthStatusEvent {
 
 pub struct AppState {
     pub auth: Mutex<Option<AuthCookies>>,
+    pub cached_profile: Mutex<Option<PlayerProfileBundle>>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self {
             auth: Mutex::new(None),
+            cached_profile: Mutex::new(None),
         }
     }
 }

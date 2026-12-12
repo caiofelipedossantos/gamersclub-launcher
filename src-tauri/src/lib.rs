@@ -1,12 +1,16 @@
 mod auth;
 mod gc_api;
 mod models;
+mod storage;
 
 use auth::{clear_gamersclub_cookies, open_steam_login_window, sync_active_cdp_cookies};
 use gc_api::{fetch_full_player_profile, fetch_player_card, fetch_ranked_eligibility};
 use models::{AppState, AuthCookies, PlayerProfileBundle, RankedEligibilityResponse};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State};
+use storage::{
+    delete_persisted_session, load_persisted_session, save_persisted_session, PersistedSession,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
 fn start_steam_login(app: AppHandle) -> Result<(), String> {
@@ -23,6 +27,25 @@ async fn sync_login_window_cookies(app: AppHandle) -> Result<AuthCookies, String
 }
 
 #[tauri::command]
+fn restore_session(state: State<'_, AppState>) -> Result<Option<PersistedSession>, String> {
+    let auth = state
+        .auth
+        .lock()
+        .map_err(|_| "Falha ao acessar estado da sessão".to_string())?
+        .clone();
+    let cached_profile = state
+        .cached_profile
+        .lock()
+        .map_err(|_| "Falha ao acessar cache do jogador".to_string())?
+        .clone();
+
+    Ok(auth.map(|cookies| PersistedSession {
+        cookies,
+        cached_profile,
+    }))
+}
+
+#[tauri::command]
 fn get_session_cookies(state: State<'_, AppState>) -> Result<Option<AuthCookies>, String> {
     let guard = state
         .auth
@@ -33,6 +56,7 @@ fn get_session_cookies(state: State<'_, AppState>) -> Result<Option<AuthCookies>
 
 #[tauri::command]
 fn set_manual_cookies(
+    app: AppHandle,
     cookie_header: String,
     state: State<'_, AppState>,
 ) -> Result<AuthCookies, String> {
@@ -54,16 +78,19 @@ fn set_manual_cookies(
         .lock()
         .map_err(|_| "Falha ao acessar estado da sessão".to_string())?;
     *guard = Some(cookies.clone());
+    let _ = save_persisted_session(&app, &cookies, None);
     Ok(cookies)
 }
 
 #[tauri::command]
-fn logout_session(state: State<'_, AppState>) -> Result<(), String> {
-    let mut guard = state
-        .auth
-        .lock()
-        .map_err(|_| "Falha ao limpar sessão".to_string())?;
-    *guard = None;
+fn logout_session(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Ok(mut guard) = state.auth.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.cached_profile.lock() {
+        *guard = None;
+    }
+    let _ = delete_persisted_session(&app);
     Ok(())
 }
 
@@ -109,6 +136,7 @@ async fn get_player_card(
 
 #[tauri::command]
 async fn fetch_player_profile(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<PlayerProfileBundle, String> {
     let cookies = {
@@ -121,16 +149,34 @@ async fn fetch_player_profile(
             .ok_or_else(|| "Usuário não autenticado. Faça login com a Steam primeiro.".to_string())?
     };
 
-    fetch_full_player_profile(&cookies).await
+    let bundle = fetch_full_player_profile(&cookies).await?;
+    if let Ok(mut guard) = state.cached_profile.lock() {
+        *guard = Some(bundle.clone());
+    }
+    let _ = save_persisted_session(&app, &cookies, Some(&bundle));
+    Ok(bundle)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            if let Some(persisted) = load_persisted_session(app.handle()) {
+                let state = app.state::<AppState>();
+                if let Ok(mut guard) = state.auth.lock() {
+                    *guard = Some(persisted.cookies);
+                }
+                if let Ok(mut guard) = state.cached_profile.lock() {
+                    *guard = persisted.cached_profile;
+                };
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             start_steam_login,
             sync_login_window_cookies,
+            restore_session,
             get_session_cookies,
             set_manual_cookies,
             logout_session,

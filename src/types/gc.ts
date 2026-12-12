@@ -65,10 +65,63 @@ export interface RankedEligibilityResponse {
   };
 }
 
+export interface PlayerStatItem {
+  stat: string;
+  value: number | string;
+}
+
+export interface PlayerCard {
+  avatar?: string;
+  countryFlag?: string;
+  currentMonthMatchesHistory?: {
+    loss: number;
+    matches: number;
+    wins: number;
+  };
+  currentSeasonPosition?: number;
+  featuredMedal?: {
+    color?: string;
+    id?: string;
+    image?: string;
+    name?: string;
+  };
+  isCalibrating?: boolean;
+  isMajorPlayer?: boolean;
+  isMuted?: number;
+  isOfficial?: boolean;
+  isPrime?: boolean;
+  isPro?: boolean;
+  isTrusted?: boolean;
+  level?: number;
+  mainRole?: {
+    gaming_role_id?: string;
+    role?: string;
+    role_order?: string;
+  };
+  name?: string;
+  playerFrame?: string;
+  playerId?: string;
+  playerNick?: string;
+  realNick?: string | null;
+  stats?: PlayerStatItem[];
+  streaming?: {
+    live?: boolean;
+    name?: string;
+  };
+  subscription?: string;
+  verified?: boolean;
+  [key: string]: unknown;
+}
+
 export interface PlayerProfileBundle {
   playerId: string;
   rankedEligibility: RankedEligibilityResponse;
-  playerCard: Record<string, unknown>;
+  playerCard: PlayerCard;
+}
+
+export interface PersistedSession {
+  cookies: AuthCookies;
+  cachedProfile?: PlayerProfileBundle | null;
 }
 
 export interface LogEntry {
