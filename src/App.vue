@@ -27,6 +27,7 @@ import LobbyView from "./components/LobbyView.vue";
 import MatchHistoryView from "./components/MatchHistoryView.vue";
 import PlayerProfileView from "./components/PlayerProfileView.vue";
 import PlayerSearchView from "./components/PlayerSearchView.vue";
+import SocketMonitorView from "./components/SocketMonitorView.vue";
 import {
   clearGcCookies,
   fetchPlayerProfile,
@@ -45,7 +46,7 @@ import type {
   PlayerProfileBundle,
 } from "./types/gc";
 
-type TabView = "lobby" | "injection" | "logs" | "debuger" | "profile" | "search" | "matches";
+type TabView = "lobby" | "injection" | "logs" | "debuger" | "socket" | "profile" | "search" | "matches";
 
 interface ToastItem {
   id: number;
@@ -248,7 +249,7 @@ async function openOtherPlayerProfile(playerId: string) {
   }
 }
 
-function selectDevView(view: "injection" | "logs" | "debuger") {
+function selectDevView(view: "injection" | "logs" | "debuger" | "socket") {
   activeView.value = view;
   devMenuOpen.value = false;
 }
@@ -432,7 +433,7 @@ onUnmounted(() => {
           <button
             class="tab"
             style="height: 54px; display: inline-flex; align-items: center; gap: 6px"
-            :class="{ active: activeView === 'injection' || activeView === 'logs' || activeView === 'debuger' }"
+            :class="{ active: activeView === 'injection' || activeView === 'logs' || activeView === 'debuger' || activeView === 'socket' }"
             @click="devMenuOpen = !devMenuOpen"
           >
             <Code2 :size="14" />
@@ -479,6 +480,14 @@ onUnmounted(() => {
               @click="selectDevView('debuger')"
             >
               Debuger
+            </button>
+            <button
+              class="sidebar-btn"
+              style="font-size: 12px; padding: 8px 10px"
+              :class="{ active: activeView === 'socket' }"
+              @click="selectDevView('socket')"
+            >
+              Socket GC
             </button>
           </div>
         </div>
@@ -946,6 +955,17 @@ onUnmounted(() => {
           :loading="loadingProfile"
           @back="activeView = viewedPlayerCard ? 'search' : 'lobby'"
           @notify="(msg) => notify(msg, 'info')"
+          @open-debuger="activeView = 'debuger'"
+        />
+
+        <!-- SOCKET GC (Desenvolvedor -> Socket GC) -->
+        <SocketMonitorView
+          v-else-if="activeView === 'socket'"
+          :cookies="cookies"
+          :player-id="profile?.playerId ?? null"
+          :player-card="playerCard"
+          :is-authenticated="isAuthenticated"
+          @notify="(msg, type) => notify(msg, type ?? 'info')"
           @open-debuger="activeView = 'debuger'"
         />
 

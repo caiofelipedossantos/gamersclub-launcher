@@ -216,6 +216,11 @@ pub async fn fetch_lobby_rooms(cookies: &AuthCookies, region: u32) -> Result<Val
     get_json_endpoint(cookies, &url, "lobbyBeta/listRooms").await
 }
 
+pub async fn fetch_websocket_token(cookies: &AuthCookies) -> Result<Value, String> {
+    let url = "https://gamersclub.com.br/api/v1/websocket/token";
+    get_json_endpoint(cookies, url, "api/v1/websocket/token").await
+}
+
 pub async fn join_lobby_room(
     cookies: &AuthCookies,
     lobby_id: &str,

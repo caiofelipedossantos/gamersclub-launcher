@@ -81,6 +81,10 @@ export async function joinLobbyRoom(
   });
 }
 
+export async function getWebsocketToken(): Promise<Record<string, unknown>> {
+  return invoke("get_websocket_token");
+}
+
 export async function fetchPlayerProfile(): Promise<PlayerProfileBundle> {
   return invoke("fetch_player_profile");
 }
