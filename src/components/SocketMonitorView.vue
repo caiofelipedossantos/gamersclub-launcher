@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import {
   FlaskConical,
   FolderOpen,
@@ -59,7 +59,7 @@ const {
 } = useGcSockets();
 
 const loadingToken = ref(false);
-const tokenObtained = ref(false);
+const tokenObtained = computed(() => Boolean(credentials.token));
 
 async function fetchAndInjectToken() {
   if (!props.isAuthenticated) {
@@ -70,7 +70,6 @@ async function fetchAndInjectToken() {
   loadingToken.value = true;
   try {
     const res = await getWebsocketToken();
-    tokenObtained.value = Boolean(res?.token);
     applyLauncherSession(props.cookies?.cookieHeader ?? "", props.playerId, res, {
       nick: props.playerCard?.playerNick || props.playerCard?.name || undefined,
       level: props.playerCard?.level,
@@ -109,7 +108,7 @@ watch(
 );
 
 onMounted(() => {
-  if (props.cookies?.cookieHeader) {
+  if (props.cookies?.cookieHeader && !credentials.jwt) {
     applyLauncherSession(props.cookies.cookieHeader, props.playerId, null, {
       nick: props.playerCard?.playerNick || props.playerCard?.name || undefined,
       level: props.playerCard?.level,
@@ -117,13 +116,9 @@ onMounted(() => {
       prime: props.playerCard?.isPrime,
     });
   }
-  if (props.isAuthenticated) {
+  if (props.isAuthenticated && !credentials.token) {
     fetchAndInjectToken();
   }
-});
-
-onUnmounted(() => {
-  disconnectAll();
 });
 </script>
 
@@ -226,7 +221,7 @@ onUnmounted(() => {
         :opt-auto-reconnect="optAutoReconnect"
         @update:opt-s4-immediate-auth="optS4ImmediateAuth = $event"
         @update:opt-auto-reconnect="optAutoReconnect = $event"
-        @clear="clearCredentials(); tokenObtained = false"
+        @clear="clearCredentials()"
       />
 
       <!-- Test suite results -->

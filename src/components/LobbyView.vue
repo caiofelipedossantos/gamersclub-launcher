@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   Activity,
   BadgeCheck,
@@ -11,13 +11,18 @@ import {
   RotateCcw,
   Search,
   SearchX,
-  Shield,
   User,
   Users,
   X,
 } from "lucide-vue-next";
 import { joinLobbyRoom, listLobbyRooms } from "../services/gcLauncher";
-import type { JoinRoomResponse, LobbyMember, LobbyRoomRaw } from "../types/gc";
+import { useGcSockets } from "../services/gcSocketManager";
+import type {
+  JoinRoomMember,
+  JoinRoomResponse,
+  LobbyMember,
+  LobbyRoomRaw,
+} from "../types/gc";
 
 interface NormalizedLobby extends Omit<LobbyRoomRaw, "members"> {
   membersList: Array<LobbyMember & { id: string }>;
@@ -27,6 +32,7 @@ interface NormalizedLobby extends Omit<LobbyRoomRaw, "members"> {
 
 const props = defineProps<{
   isAuthenticated: boolean;
+  playerId: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -189,6 +195,9 @@ async function executeJoin(lobbyId: string, password?: string) {
       return;
     }
     joinedRoom.value = res;
+    if (res.token?.token) {
+      updateRoomTokenAndSubscribe(res.token);
+    }
     emit("notify", `Conectado ao lobby #${res.lobby?.lobbyID ?? lobbyId}!`, "success");
     fetchRooms();
   } catch (err) {
@@ -222,10 +231,259 @@ function confirmCreateRoom() {
   emit("notify", "Criação de sala pronta para conectar ao endpoint.", "info");
 }
 
+const { sockets, onS4DomainEvent, updateRoomTokenAndSubscribe } = useGcSockets();
+const socket4Connected = computed(() => sockets[4].state === "Autenticado");
+let unsubscribeS4: (() => void) | null = null;
+
+function getPlayerAvatarUrl(playerId: string | number): string {
+  const id = String(playerId).trim();
+  return `https://static.gamersclub.com.br/players/avatar/${id}/${id}_medium.jpg`;
+}
+
+function getAverageLevel(l: NormalizedLobby): number {
+  const members = l.membersList;
+  if (!members.length) return Number(l.level || 0);
+  const sum = members.reduce((acc, m) => acc + (Number(m.level) || 0), 0);
+  return Math.round(sum / members.length);
+}
+
+function getAverageKdr(l: NormalizedLobby): string {
+  const members = l.membersList;
+  if (!members.length) return "0.00";
+  const sum = members.reduce((acc, m) => acc + (Number(m.kdr) || 0), 0);
+  return (sum / members.length).toFixed(2);
+}
+
+function toMembersRecord(
+  arr: Array<Record<string, unknown>> | undefined
+): Record<string, LobbyMember> {
+  const rec: Record<string, LobbyMember> = {};
+  if (!Array.isArray(arr)) return rec;
+  for (const m of arr) {
+    const id = m.id != null ? String(m.id) : "";
+    if (!id) continue;
+    rec[id] = {
+      id,
+      nick: String(m.nick ?? `#${id}`),
+      avatar: m.avatar ? String(m.avatar) : undefined,
+      level: m.level as string | number | undefined,
+      kdr: typeof m.kdr === "number" ? m.kdr : undefined,
+    };
+  }
+  return rec;
+}
+
+function toJoinMembersRecord(
+  arr: Array<Record<string, unknown>> | undefined,
+  prevMembers: Record<string, JoinRoomMember> = {}
+): Record<string, JoinRoomMember> {
+  const rec: Record<string, JoinRoomMember> = {};
+  if (!Array.isArray(arr)) return rec;
+  for (const m of arr) {
+    const id = m.id != null ? String(m.id) : "";
+    if (!id) continue;
+    const prev = prevMembers[id];
+    rec[id] = {
+      ...(prev || {}),
+      idplayer: id,
+      nick: String(m.nick ?? prev?.nick ?? `#${id}`),
+      avatar: m.avatar ? String(m.avatar) : prev?.avatar,
+      level: m.level != null ? (m.level as string | number) : prev?.level,
+      kdr: typeof m.kdr === "number" ? m.kdr : prev?.kdr,
+      isPrime: m.isPrime != null ? Boolean(m.isPrime) : prev?.isPrime,
+      isVerified: m.isVerified != null ? Boolean(m.isVerified) : prev?.isVerified,
+    };
+  }
+  return rec;
+}
+
+function applySocket4LobbyEvent(eventName: string, payload: Record<string, unknown>) {
+  const activeJoinedId = joinedRoom.value?.lobby?.lobbyID
+    ? String(joinedRoom.value.lobby.lobbyID)
+    : null;
+
+  if (
+    (eventName === "lobbyCreate" || eventName === "lobbyUpdate" || eventName === "lobbyPrivateUpdate") &&
+    payload?.id != null
+  ) {
+    const id = String(payload.id);
+    const prev = rawLobbys.value[id];
+    const membersArr = Array.isArray(payload.members)
+      ? (payload.members as Array<Record<string, unknown>>)
+      : null;
+    const members = membersArr ? toMembersRecord(membersArr) : prev?.members ?? {};
+    const count = Object.keys(members).length;
+
+    rawLobbys.value = {
+      ...rawLobbys.value,
+      [id]: {
+        ...(prev || {}),
+        lobbyID: id,
+        idadmin: payload.adminid != null ? String(payload.adminid) : prev?.idadmin,
+        restriction: payload.restriction != null ? String(payload.restriction) : prev?.restriction,
+        hasPassword: payload.hasPassword != null ? Boolean(payload.hasPassword) : prev?.hasPassword,
+        minLevelToJoin:
+          payload.minLevelToJoin != null ? Number(payload.minLevelToJoin) : prev?.minLevelToJoin,
+        maxLevelToJoin:
+          payload.maxLevelToJoin != null ? Number(payload.maxLevelToJoin) : prev?.maxLevelToJoin,
+        preVetoedMaps:
+          payload.preVetoedMaps != null ? String(payload.preVetoedMaps) : prev?.preVetoedMaps,
+        level: payload.level != null ? Number(payload.level) : prev?.level,
+        timeElapsedSinceCreatedAt: prev?.timeElapsedSinceCreatedAt ?? 0,
+        members,
+        numberOfPlayers: count,
+      },
+    };
+
+    if (activeJoinedId === id && joinedRoom.value?.lobby) {
+      const nextJoinedMembers = membersArr
+        ? toJoinMembersRecord(membersArr, joinedRoom.value.members || {})
+        : joinedRoom.value.members || {};
+
+      if (props.playerId && membersArr && !nextJoinedMembers[String(props.playerId)]) {
+        joinedRoom.value = null;
+        emit("notify", `Você foi desconectado da sala #${id}.`, "info");
+        return;
+      }
+
+      joinedRoom.value = {
+        ...joinedRoom.value,
+        lobby: {
+          ...joinedRoom.value.lobby,
+          idadmin: payload.adminid != null ? String(payload.adminid) : joinedRoom.value.lobby.idadmin,
+          minLevelToJoin:
+            payload.minLevelToJoin != null
+              ? Number(payload.minLevelToJoin)
+              : joinedRoom.value.lobby.minLevelToJoin,
+          maxLevelToJoin:
+            payload.maxLevelToJoin != null
+              ? Number(payload.maxLevelToJoin)
+              : joinedRoom.value.lobby.maxLevelToJoin,
+        },
+        members: nextJoinedMembers,
+      };
+    }
+  } else if (eventName === "lobbyMemberJoin" && payload?.lobbyid != null) {
+    const id = String(payload.lobbyid);
+    const prev = rawLobbys.value[id];
+    const membersArr = Array.isArray(payload.members)
+      ? (payload.members as Array<Record<string, unknown>>)
+      : null;
+
+    if (prev) {
+      const members = membersArr ? toMembersRecord(membersArr) : { ...(prev.members || {}) };
+      if (!membersArr && payload.playerid != null) {
+        const pid = String(payload.playerid);
+        members[pid] = {
+          id: pid,
+          nick: String(payload.nick ?? `#${pid}`),
+        };
+      }
+      rawLobbys.value = {
+        ...rawLobbys.value,
+        [id]: {
+          ...prev,
+          members,
+          numberOfPlayers: Object.keys(members).length,
+        },
+      };
+    }
+
+    if (activeJoinedId === id && joinedRoom.value) {
+      const nextMembers = membersArr
+        ? toJoinMembersRecord(membersArr, joinedRoom.value.members || {})
+        : { ...(joinedRoom.value.members || {}) };
+      if (!membersArr && payload.playerid != null) {
+        const pid = String(payload.playerid);
+        nextMembers[pid] = {
+          ...(nextMembers[pid] || {}),
+          idplayer: pid,
+          nick: String(payload.nick ?? nextMembers[pid]?.nick ?? `#${pid}`),
+        };
+      }
+      joinedRoom.value = {
+        ...joinedRoom.value,
+        members: nextMembers,
+      };
+    }
+  } else if (
+    (eventName === "lobbyMemberLeft" || eventName === "lobbyMemberKicked") &&
+    payload?.lobbyid != null
+  ) {
+    const id = String(payload.lobbyid);
+    const prev = rawLobbys.value[id];
+    const membersArr = Array.isArray(payload.members)
+      ? (payload.members as Array<Record<string, unknown>>)
+      : null;
+
+    if (prev) {
+      const members = membersArr ? toMembersRecord(membersArr) : { ...(prev.members || {}) };
+      if (!membersArr && payload.playerid != null) {
+        delete members[String(payload.playerid)];
+      }
+      rawLobbys.value = {
+        ...rawLobbys.value,
+        [id]: {
+          ...prev,
+          members,
+          numberOfPlayers: Object.keys(members).length,
+        },
+      };
+    }
+
+    if (activeJoinedId === id && joinedRoom.value) {
+      const nextMembers = membersArr
+        ? toJoinMembersRecord(membersArr, joinedRoom.value.members || {})
+        : { ...(joinedRoom.value.members || {}) };
+      if (!membersArr && payload.playerid != null) {
+        delete nextMembers[String(payload.playerid)];
+      }
+
+      const currentId = props.playerId ? String(props.playerId) : null;
+      const selfRemoved =
+        currentId != null &&
+        ((payload.playerid != null && String(payload.playerid) === currentId) ||
+          !nextMembers[currentId]);
+
+      if (selfRemoved) {
+        joinedRoom.value = null;
+        emit(
+          "notify",
+          eventName === "lobbyMemberKicked"
+            ? `Você foi expulso da sala #${id}.`
+            : `Você saiu da sala #${id}.`,
+          "warn"
+        );
+      } else {
+        joinedRoom.value = {
+          ...joinedRoom.value,
+          members: nextMembers,
+        };
+      }
+    }
+  } else if ((eventName === "lobbyRemove" || eventName === "lobbyExpire") && payload?.lobbyid != null) {
+    const id = String(payload.lobbyid);
+    if (rawLobbys.value[id]) {
+      const next = { ...rawLobbys.value };
+      delete next[id];
+      rawLobbys.value = next;
+    }
+    if (activeJoinedId === id) {
+      joinedRoom.value = null;
+      emit("notify", `A sala #${id} foi encerrada.`, "warn");
+    }
+  }
+}
+
 onMounted(() => {
+  unsubscribeS4 = onS4DomainEvent(applySocket4LobbyEvent);
   if (props.isAuthenticated) {
     fetchRooms();
   }
+});
+
+onUnmounted(() => {
+  unsubscribeS4?.();
 });
 
 watch(
@@ -416,9 +674,10 @@ watch(
               "
             >
               <img
-                v-if="m.avatar"
-                :src="m.avatar"
-                style="width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex-shrink: 0"
+                :src="getPlayerAvatarUrl(m.idplayer)"
+                :alt="m.nick"
+                style="width: 36px; height: 36px; border-radius: 8px; object-fit: cover; background: #27272a; flex-shrink: 0"
+                @error="($event.target as HTMLImageElement).style.visibility = 'hidden'"
               />
               <div style="min-width: 0; flex: 1">
                 <div style="display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700">
@@ -448,6 +707,13 @@ watch(
             Salas disponíveis
             <span style="color: #92949b; font-weight: 500">({{ filteredLobbies.length }})</span>
           </strong>
+          <span style="font-size: 11px; color: #92949b; display: flex; align-items: center; gap: 6px">
+            Região 27 · {{ socket4Connected ? "Socket 4 Tempo Real" : "Aguardando Socket 4" }}
+            <span
+              style="width: 6px; height: 6px; border-radius: 999px"
+              :style="{ background: socket4Connected ? '#34d399' : '#f5a623' }"
+            ></span>
+          </span>
         </div>
 
         <!-- 5-column Grid -->
@@ -490,25 +756,26 @@ watch(
 
             <div style="display: flex; align-items: center; gap: 10px; margin: 12px 0">
               <div
+                title="Level médio da sala"
                 style="
-                  width: 36px;
-                  height: 36px;
+                  width: 38px;
+                  height: 38px;
                   border-radius: 9px;
-                  background: #151619;
-                  border: 1px solid rgba(255, 255, 255, 0.08);
-                  display: grid;
-                  place-items: center;
+                  background: rgba(245, 166, 35, 0.12);
+                  border: 1px solid rgba(245, 166, 35, 0.35);
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  justify-content: center;
                   color: #f5a623;
-                  overflow: hidden;
+                  line-height: 1;
                   flex-shrink: 0;
                 "
               >
-                <img
-                  v-if="l.clanAvatar"
-                  :src="l.clanAvatar"
-                  style="width: 100%; height: 100%; object-fit: cover"
-                />
-                <Shield v-else :size="16" />
+                <span style="font-size: 7px; font-weight: 800; letter-spacing: 0.08em; opacity: 0.85">LVL</span>
+                <span class="mono" style="font-size: 14px; font-weight: 900; margin-top: 2px">
+                  {{ getAverageLevel(l) }}
+                </span>
               </div>
               <div style="min-width: 0">
                 <h3 style="font-size: 13px; margin: 0 0 2px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
@@ -529,49 +796,86 @@ watch(
                 <MapIcon :size="12" style="color: #f5a623" />
                 {{ formatMaps(l.preVetoedMaps) }}
               </span>
-              <span style="display: inline-flex; align-items: center; gap: 4px">
+              <span style="display: inline-flex; align-items: center; gap: 4px" title="K/D médio da sala">
                 <Activity :size="12" style="color: #f5a623" />
-                K/D {{ Number(l.leader?.kdr || 0).toFixed(2) }}
+                K/D {{ getAverageKdr(l) }}
               </span>
             </div>
 
-            <!-- Players strip -->
-            <div style="display: flex; gap: 6px; align-items: center; margin: 12px 0">
+            <!-- Players strip (5 colunas uniformes: avatar, level e KDR visíveis; nick/detalhes no hover) -->
+            <div
+              style="
+                display: grid;
+                grid-template-columns: repeat(5, minmax(0, 1fr));
+                gap: 6px;
+                margin: 12px 0;
+              "
+            >
               <div
-                v-for="p in l.membersList.slice(0, 4)"
+                v-for="p in l.membersList.slice(0, 5)"
                 :key="p.id"
-                :title="`${p.nick} (Lv. ${p.level ?? '-'})`"
-                style="display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1"
-              >
-                <img
-                  v-if="p.avatar"
-                  :src="p.avatar"
-                  style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1px solid rgba(255, 255, 255, 0.15); flex-shrink: 0"
-                />
-                <div style="min-width: 0">
-                  <div style="font-size: 9px; color: #d4d4d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">
-                    {{ p.nick }}
-                  </div>
-                  <div style="font-size: 8px; color: #92949b">LV {{ p.level ?? "—" }}</div>
-                </div>
-              </div>
-              <div
-                v-for="idx in Math.min(l.slotsOpen, 2)"
-                :key="'slot-' + idx"
+                class="player-slot-wrap"
                 style="
-                  width: 24px;
-                  height: 24px;
-                  border-radius: 50%;
-                  border: 1px dashed rgba(255, 255, 255, 0.2);
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
                   background: #151619;
-                  display: grid;
-                  place-items: center;
-                  color: #92949b;
-                  font-size: 11px;
-                  flex-shrink: 0;
+                  border: 1px solid rgba(255, 255, 255, 0.06);
+                  border-radius: 8px;
+                  padding: 6px 3px;
                 "
               >
-                +
+                <img
+                  :src="getPlayerAvatarUrl(p.id)"
+                  :alt="p.nick"
+                  style="
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 50%;
+                    object-fit: cover;
+                    background: #27272a;
+                    border: 1px solid rgba(245, 166, 35, 0.45);
+                    display: block;
+                  "
+                  @error="($event.target as HTMLImageElement).style.visibility = 'hidden'"
+                />
+                <div class="mono" style="font-size: 9px; font-weight: 800; color: #f5a623; margin-top: 4px; line-height: 1.1">
+                  Lv {{ p.level ?? "-" }}
+                </div>
+                <div class="mono" style="font-size: 9px; color: #d4d4d8; margin-top: 2px; line-height: 1.1">
+                  {{ p.kdr != null ? Number(p.kdr).toFixed(2) : "-" }}
+                </div>
+
+                <div class="player-tooltip">
+                  <div style="font-weight: 700; color: #f4f4f5; font-size: 11px">{{ p.nick }}</div>
+                  <div class="mono" style="font-size: 10px; color: #92949b; margin-top: 2px">
+                    Lv. <b style="color: #f5a623">{{ p.level ?? "-" }}</b> · K/D
+                    <b style="color: #e4e4e7">{{ p.kdr != null ? Number(p.kdr).toFixed(2) : "-" }}</b>
+                  </div>
+                  <div class="mono" style="font-size: 9px; color: #71717a; margin-top: 2px">
+                    ID #{{ p.id }}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                v-for="idx in Math.max(0, 5 - l.membersList.slice(0, 5).length)"
+                :key="'slot-' + idx"
+                style="
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  justify-content: center;
+                  background: rgba(21, 22, 25, 0.55);
+                  border: 1px dashed rgba(255, 255, 255, 0.14);
+                  border-radius: 8px;
+                  padding: 6px 3px;
+                  color: #71717a;
+                "
+                title="Vaga disponível"
+              >
+                <div style="font-size: 14px; line-height: 28px">+</div>
+                <div style="font-size: 8px; margin-top: 2px">Vaga</div>
               </div>
             </div>
 
@@ -778,5 +1082,34 @@ watch(
 .lobby-room-card:hover {
   border-color: rgba(245, 166, 35, 0.35);
   transform: translateY(-2px);
+}
+
+.player-slot-wrap {
+  position: relative;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.player-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #141518;
+  border: 1px solid rgba(245, 166, 35, 0.4);
+  border-radius: 8px;
+  padding: 7px 10px;
+  white-space: nowrap;
+  z-index: 30;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.14s ease;
+}
+
+.player-slot-wrap:hover .player-tooltip {
+  opacity: 1;
+  visibility: visible;
 }
 </style>

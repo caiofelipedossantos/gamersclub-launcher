@@ -148,7 +148,9 @@ export function extractJwtFromCookieHeader(cookieHeader: string): string {
   return "";
 }
 
-export function useGcSockets() {
+export type S4DomainListener = (eventName: string, payload: Record<string, unknown>) => void;
+
+function createGcSocketsManager() {
   const credentials = reactive<SocketCredentials>({
     id: "",
     exp: "",
@@ -184,7 +186,15 @@ export function useGcSockets() {
   const s4PlayersMap = new Map<number, S4PlayerItem>();
   const selectedS4EventId = ref<number | null>(null);
   const testResults = ref<SocketTestResult[]>([]);
+  const s4DomainListeners = new Set<S4DomainListener>();
   let nextId = 1;
+
+  function onS4DomainEvent(listener: S4DomainListener): () => void {
+    s4DomainListeners.add(listener);
+    return () => {
+      s4DomainListeners.delete(listener);
+    };
+  }
 
   const sockets = reactive<Record<1 | 2 | 3 | 4, SocketConfigItem>>({
     1: {
@@ -609,6 +619,11 @@ export function useGcSockets() {
     }
 
     syncS4Collections();
+    s4DomainListeners.forEach((fn) => {
+      try {
+        fn(eventName, payload);
+      } catch {}
+    });
   }
 
   function handleEngineIOPacket(raw: string) {
@@ -903,6 +918,24 @@ export function useGcSockets() {
     addLog("SISTEMA", "SYS", "CREDENTIALS_CLEARED", "Credenciais limpas da memória.", 0);
   }
 
+  function updateRoomTokenAndSubscribe(tokenObj: {
+    id?: number;
+    exp?: number;
+    type?: number;
+    room?: number;
+    token?: string;
+  }) {
+    if (tokenObj.id != null) credentials.id = String(tokenObj.id);
+    if (tokenObj.exp != null) credentials.exp = String(tokenObj.exp);
+    if (tokenObj.type != null) credentials.type = String(tokenObj.type);
+    if (tokenObj.room != null) credentials.room = String(tokenObj.room);
+    if (tokenObj.token != null) credentials.token = String(tokenObj.token);
+
+    if (sockets[4].ws && sockets[4].ws.readyState === WebSocket.OPEN) {
+      sendProtobufAuthLobby(4);
+    }
+  }
+
   function loadSchemaText(text: string, fileName: string): boolean {
     try {
       if (loadOriginalProtobufFromText(text)) {
@@ -1014,10 +1047,21 @@ export function useGcSockets() {
     disconnectAll,
     sendProtobufAuth,
     sendSocket3Configure,
+    updateRoomTokenAndSubscribe,
     applyLauncherSession,
     clearCredentials,
     clearS4State,
+    onS4DomainEvent,
     loadSchemaText,
     runTestSuite,
   };
+}
+
+let sharedSocketsManager: ReturnType<typeof createGcSocketsManager> | null = null;
+
+export function useGcSockets() {
+  if (!sharedSocketsManager) {
+    sharedSocketsManager = createGcSocketsManager();
+  }
+  return sharedSocketsManager;
 }

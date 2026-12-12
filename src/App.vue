@@ -32,6 +32,7 @@ import {
   clearGcCookies,
   fetchPlayerProfile,
   getPlayerCard,
+  getWebsocketToken,
   onAuthStatus,
   onAuthSuccess,
   restoreSession,
@@ -39,6 +40,7 @@ import {
   startSteamLogin,
   syncLoginWindowCookies,
 } from "./services/gcLauncher";
+import { useGcSockets } from "./services/gcSocketManager";
 import type {
   AuthCookies,
   LogEntry,
@@ -95,6 +97,14 @@ const viewedIsOwnProfile = ref(true);
 
 let unlistenStatus: UnlistenFn | null = null;
 let unlistenSuccess: UnlistenFn | null = null;
+
+const {
+  applyLauncherSession,
+  connectAll: connectAllSockets,
+  disconnectAll: disconnectAllSockets,
+  clearCredentials: clearSocketCredentials,
+  clearS4State,
+} = useGcSockets();
 
 const isAuthenticated = computed(() => Boolean(cookies.value?.cookieHeader));
 const realPlayer = computed(() => profile.value?.rankedEligibility.data.player ?? null);
@@ -260,6 +270,29 @@ function clearLogs() {
 }
 
 // Real Auth & API Handlers
+async function startAutoSockets() {
+  if (!cookies.value?.cookieHeader) return;
+  try {
+    const tokenRes = await getWebsocketToken();
+    applyLauncherSession(
+      cookies.value.cookieHeader,
+      profile.value?.playerId ?? null,
+      tokenRes,
+      {
+        nick: playerCard.value?.playerNick || playerCard.value?.name || undefined,
+        level: playerCard.value?.level,
+        verified: playerCard.value?.verified,
+        prime: playerCard.value?.isPrime,
+      }
+    );
+    await connectAllSockets();
+    addLog("success", "Conexões WebSocket (1 → 4) iniciadas automaticamente.");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    addLog("warn", "Falha ao iniciar sockets automaticamente", msg);
+  }
+}
+
 async function handleFetchProfile() {
   loadingProfile.value = true;
   addLog("info", "Consultando GET /api/player/ranked-eligibility...");
@@ -324,6 +357,9 @@ async function handleClearGcCookies() {
   addLog("info", "Limpando todos os cookies e dados de sessão salvos...");
   try {
     await clearGcCookies();
+    disconnectAllSockets();
+    clearSocketCredentials();
+    clearS4State();
     cookies.value = null;
     profile.value = null;
     steamConnected.value = false;
@@ -354,6 +390,7 @@ onMounted(async () => {
     steamConnected.value = true;
     notify("Login na Gamers Club concluído!", "success");
     await handleFetchProfile();
+    await startAutoSockets();
   });
 
   try {
@@ -372,8 +409,9 @@ onMounted(async () => {
         );
       }
 
-      // Atualiza dados dinâmicos em segundo plano usando os cookies armazenados
+      // Atualiza dados dinâmicos em segundo plano e inicia os 4 WebSockets automaticamente
       await handleFetchProfile();
+      await startAutoSockets();
     }
   } catch {
     // Executando fora do Tauri
@@ -716,6 +754,7 @@ onUnmounted(() => {
         <LobbyView
           v-if="activeView === 'lobby'"
           :is-authenticated="isAuthenticated"
+          :player-id="profile?.playerId ?? null"
           @notify="(msg, type) => notify(msg, type ?? 'info')"
           @open-debuger="activeView = 'debuger'"
         />
