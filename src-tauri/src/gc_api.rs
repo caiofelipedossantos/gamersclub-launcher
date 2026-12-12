@@ -216,6 +216,51 @@ pub async fn fetch_lobby_rooms(cookies: &AuthCookies, region: u32) -> Result<Val
     get_json_endpoint(cookies, &url, "lobbyBeta/listRooms").await
 }
 
+pub async fn join_lobby_room(
+    cookies: &AuthCookies,
+    lobby_id: &str,
+    password: Option<&str>,
+) -> Result<Value, String> {
+    let client = build_client(cookies)?;
+    let url = "https://gamersclub.com.br/lobbyBeta/joinRoom";
+
+    let mut params: Vec<(&str, &str)> = vec![("lobbyid", lobby_id)];
+    if let Some(pwd) = password.filter(|s| !s.is_empty()) {
+        params.push(("password", pwd));
+    }
+
+    let resp = client
+        .post(url)
+        .header(REFERER, "https://gamersclub.com.br/lobby")
+        .form(&params)
+        .send()
+        .await
+        .map_err(|e| format!("Falha na requisição POST {url}: {e}"))?;
+
+    let status = resp.status();
+    let final_url = resp.url().to_string();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("Erro ao ler resposta de joinRoom: {e}"))?;
+
+    if !status.is_success() {
+        return Err(format!(
+            "POST {final_url} retornou HTTP {}: {}",
+            status.as_u16(),
+            body.chars().take(300).collect::<String>()
+        ));
+    }
+
+    serde_json::from_str::<Value>(&body).map_err(|e| {
+        format!(
+            "Erro ao decodificar JSON de joinRoom: {e} | Body len: {} | Body: {}",
+            body.len(),
+            body.chars().take(300).collect::<String>()
+        )
+    })
+}
+
 pub async fn fetch_full_player_profile(
     cookies: &AuthCookies,
 ) -> Result<PlayerProfileBundle, String> {

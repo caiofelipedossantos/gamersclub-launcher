@@ -2,7 +2,8 @@
 import { computed, onMounted, ref, watch } from "vue";
 import {
   Activity,
-  Info,
+  BadgeCheck,
+  Crown,
   Lock,
   Map as MapIcon,
   Plus,
@@ -15,8 +16,8 @@ import {
   Users,
   X,
 } from "lucide-vue-next";
-import { listLobbyRooms } from "../services/gcLauncher";
-import type { LobbyMember, LobbyRoomRaw } from "../types/gc";
+import { joinLobbyRoom, listLobbyRooms } from "../services/gcLauncher";
+import type { JoinRoomResponse, LobbyMember, LobbyRoomRaw } from "../types/gc";
 
 interface NormalizedLobby extends Omit<LobbyRoomRaw, "members"> {
   membersList: Array<LobbyMember & { id: string }>;
@@ -47,6 +48,8 @@ const lobbyMapNames: Record<string, string> = {
 };
 
 const loading = ref(false);
+const joiningLobbyId = ref<string | null>(null);
+const joinedRoom = ref<JoinRoomResponse | null>(null);
 const errorMsg = ref("");
 const rawLobbys = ref<Record<string, LobbyRoomRaw>>({});
 
@@ -175,21 +178,43 @@ async function fetchRooms() {
   }
 }
 
+async function executeJoin(lobbyId: string, password?: string) {
+  joiningLobbyId.value = lobbyId;
+  errorMsg.value = "";
+  try {
+    const res = await joinLobbyRoom(lobbyId, password);
+    if (!res.success) {
+      const msg = res.message || `Não foi possível entrar no lobby #${lobbyId}.`;
+      emit("notify", msg, "error");
+      return;
+    }
+    joinedRoom.value = res;
+    emit("notify", `Conectado ao lobby #${res.lobby?.lobbyID ?? lobbyId}!`, "success");
+    fetchRooms();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    emit("notify", `Erro ao entrar no lobby #${lobbyId}: ${msg}`, "error");
+  } finally {
+    joiningLobbyId.value = null;
+  }
+}
+
 function handleJoin(lobby: NormalizedLobby) {
   if (lobby.hasPassword) {
     roomPassword.value = "";
     passwordModalLobby.value = lobby;
   } else {
-    emit("notify", `Solicitação enviada para entrar no lobby #${lobby.lobbyID}.`, "info");
+    executeJoin(String(lobby.lobbyID));
   }
 }
 
-function confirmPrivateJoin() {
+async function confirmPrivateJoin() {
   if (!passwordModalLobby.value) return;
-  const id = passwordModalLobby.value.lobbyID;
+  const id = String(passwordModalLobby.value.lobbyID);
+  const pwd = roomPassword.value;
   passwordModalLobby.value = null;
   roomPassword.value = "";
-  emit("notify", `Validando senha para entrar no lobby #${id}...`, "info");
+  await executeJoin(id, pwd);
 }
 
 function confirmCreateRoom() {
@@ -340,6 +365,75 @@ watch(
       </div>
 
       <template v-else>
+        <!-- Joined Room Banner -->
+        <section
+          v-if="joinedRoom?.lobby"
+          class="lobby-panel"
+          style="
+            border-radius: 12px;
+            padding: 16px 18px;
+            margin-top: 16px;
+            border-color: rgba(52, 211, 153, 0.35);
+            background: linear-gradient(145deg, rgba(52, 211, 153, 0.08), rgba(23, 24, 27, 0.98));
+          "
+        >
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px">
+            <div style="display: flex; align-items: center; gap: 10px">
+              <span
+                style="
+                  font-size: 10px;
+                  font-weight: 800;
+                  padding: 3px 8px;
+                  border-radius: 5px;
+                  background: rgba(52, 211, 153, 0.16);
+                  color: #6ee7b7;
+                "
+              >
+                SALA CONECTADA
+              </span>
+              <strong style="font-size: 14px">LOBBY #{{ joinedRoom.lobby.lobbyID }}</strong>
+              <span class="mono" style="font-size: 11px; color: #92949b">
+                Líder: {{ joinedRoom.admin?.nick ?? "-" }} · Level {{ joinedRoom.lobby.minLevelToJoin }}–{{ joinedRoom.lobby.maxLevelToJoin }}
+              </span>
+            </div>
+            <button class="btn-secondary" style="padding: 5px 10px; font-size: 11px" @click="joinedRoom = null">
+              <X :size="13" /> Fechar painel
+            </button>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px">
+            <div
+              v-for="m in Object.values(joinedRoom.members || {})"
+              :key="m.idplayer"
+              style="
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 10px;
+                border-radius: 9px;
+                background: #151619;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+              "
+            >
+              <img
+                v-if="m.avatar"
+                :src="m.avatar"
+                style="width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex-shrink: 0"
+              />
+              <div style="min-width: 0; flex: 1">
+                <div style="display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700">
+                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ m.nick }}</span>
+                  <Crown v-if="String(m.idplayer) === String(joinedRoom.lobby?.idadmin)" :size="11" style="color: #f5a623; flex-shrink: 0" />
+                  <BadgeCheck v-if="m.isVerified === '1' || m.isVerified === true" :size="11" style="color: #7dd3fc; flex-shrink: 0" />
+                </div>
+                <div class="mono" style="font-size: 10px; color: #92949b; margin-top: 2px">
+                  Lv. {{ m.level ?? "-" }} · K/D {{ Number(m.kdr ?? 0).toFixed(2) }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <div
           v-if="errorMsg"
           class="lobby-panel"
@@ -498,10 +592,16 @@ watch(
               <button
                 class="lobby-accent-btn"
                 style="padding: 7px 11px; font-size: 10px"
-                :disabled="l.slotsOpen === 0"
+                :disabled="l.slotsOpen === 0 || joiningLobbyId === String(l.lobbyID)"
                 @click="handleJoin(l)"
               >
-                {{ l.slotsOpen === 0 ? "LOTADA" : "Entrar na sala" }}
+                {{
+                  joiningLobbyId === String(l.lobbyID)
+                    ? "Entrando..."
+                    : l.slotsOpen === 0
+                      ? "LOTADA"
+                      : "Entrar na sala"
+                }}
               </button>
             </div>
           </article>

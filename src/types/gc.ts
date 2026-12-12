@@ -257,6 +257,54 @@ export interface LobbyListResponse {
   };
 }
 
+export interface JoinRoomMember {
+  idplayer: string;
+  idlobby_room?: string;
+  avatar?: string;
+  nick: string;
+  country?: string;
+  steamId64?: string;
+  gcid?: string;
+  level?: string | number;
+  kdr?: number;
+  isPrime?: string | boolean;
+  isVerified?: string | boolean;
+  medalha_name?: string;
+  matchmakingLevel?: number;
+  firepower?: number;
+  teamwork?: number;
+  playerFrame?: string;
+  reputation?: string | number;
+}
+
+export interface JoinRoomResponse {
+  success: boolean;
+  message?: string | null;
+  lobby?: {
+    lobbyID: string;
+    status?: string;
+    restriction?: string;
+    idadmin?: string;
+    game?: string;
+    minLevelToJoin?: string | number;
+    maxLevelToJoin?: string | number;
+    region?: string;
+    clanAvatar?: string;
+    hasPassword?: boolean;
+    [key: string]: unknown;
+  };
+  members?: Record<string, JoinRoomMember>;
+  admin?: JoinRoomMember;
+  preVetoedMaps?: string[];
+  token?: {
+    id?: number;
+    exp?: number;
+    type?: number;
+    room?: number;
+    token?: string;
+  };
+}
+
 export interface LogEntry {
   id: number;
   timestamp: string;

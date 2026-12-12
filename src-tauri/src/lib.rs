@@ -6,7 +6,7 @@ mod storage;
 use auth::{clear_gamersclub_cookies, open_steam_login_window, sync_active_cdp_cookies};
 use gc_api::{
     fetch_box_history, fetch_box_history_by_month, fetch_full_player_profile, fetch_lobby_rooms,
-    fetch_player_card, fetch_ranked_eligibility, search_players,
+    fetch_player_card, fetch_ranked_eligibility, join_lobby_room, search_players,
 };
 use models::{
     AppState, AuthCookies, PlayerProfileBundle, RankedEligibilityResponse, SearchPlayersRequest,
@@ -213,6 +213,25 @@ async fn list_lobby_rooms(
 }
 
 #[tauri::command]
+async fn join_lobby_room_cmd(
+    lobby_id: String,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let cookies = {
+        let guard = state
+            .auth
+            .lock()
+            .map_err(|_| "Falha ao ler sessão".to_string())?;
+        guard
+            .clone()
+            .ok_or_else(|| "Usuário não autenticado. Faça login com a Steam primeiro.".to_string())?
+    };
+
+    join_lobby_room(&cookies, &lobby_id, password.as_deref()).await
+}
+
+#[tauri::command]
 async fn fetch_player_profile(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -265,6 +284,7 @@ pub fn run() {
             get_box_history,
             get_box_history_by_month,
             list_lobby_rooms,
+            join_lobby_room_cmd,
             fetch_player_profile,
         ])
         .run(tauri::generate_context!())
