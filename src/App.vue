@@ -5,7 +5,6 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
-  ArrowUpRight,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -13,7 +12,6 @@ import {
   Info,
   LayoutDashboard,
   LoaderCircle,
-  RadioTower,
   Search,
   Settings,
   ShieldCheck,
@@ -22,10 +20,10 @@ import {
   Trophy,
   UserRound,
   Users,
-  X,
   Zap,
 } from "lucide-vue-next";
 import DebuggerView from "./components/DebuggerView.vue";
+import LobbyView from "./components/LobbyView.vue";
 import MatchHistoryView from "./components/MatchHistoryView.vue";
 import PlayerProfileView from "./components/PlayerProfileView.vue";
 import PlayerSearchView from "./components/PlayerSearchView.vue";
@@ -49,37 +47,14 @@ import type {
 
 type TabView = "lobby" | "injection" | "logs" | "debuger" | "profile" | "search" | "matches";
 
-interface LobbyItem {
-  id: number;
-  team: string;
-  captain: string;
-  level: number;
-  map: string;
-  slots: string;
-  ping: number;
-  wr: string;
-  kd: string;
-  badge: string;
-}
-
 interface ToastItem {
   id: number;
   message: string;
   type: "success" | "info" | "error" | "warn";
 }
 
-const initialLobbies: LobbyItem[] = [
-  { id: 1, team: "No Scope Allowed", captain: "s1mplezin", level: 20, map: "Mirage", slots: "4/5", ping: 12, wr: "64%", kd: "1.32", badge: "SÉRIO" },
-  { id: 2, team: "Clutch or Kick", captain: "xNando", level: 18, map: "Inferno", slots: "3/5", ping: 18, wr: "58%", kd: "1.18", badge: "COMPETITIVO" },
-  { id: 3, team: "Ancient Warriors", captain: "L0rdV", level: 19, map: "Ancient", slots: "4/5", ping: 24, wr: "61%", kd: "1.24", badge: "SÉRIO" },
-  { id: 4, team: "Eco Round Club", captain: "deagle.exe", level: 16, map: "Nuke", slots: "2/5", ping: 9, wr: "52%", kd: "1.05", badge: "CASUAL" },
-  { id: 5, team: "Rush B Academy", captain: "Bielzera", level: 20, map: "Anubis", slots: "4/5", ping: 31, wr: "67%", kd: "1.41", badge: "SÉRIO" },
-  { id: 6, team: "Last Bullet", captain: "M4A1-S", level: 17, map: "Overpass", slots: "3/5", ping: 15, wr: "55%", kd: "1.12", badge: "COMPETITIVO" },
-];
-
 const activeView = ref<TabView>("lobby");
 const devMenuOpen = ref(false);
-const searchQuery = ref("");
 
 // Prototype orchestration state
 const steamConnected = ref(false);
@@ -100,11 +75,6 @@ const autoInitIntegration = ref(true);
 const realtimeMonitor = ref(true);
 const execProfile = ref("Competitivo · Padrão");
 const monitorPriority = ref("Normal");
-
-// Modal state
-const selectedLobby = ref<LobbyItem | null>(null);
-const connectingLobby = ref(false);
-const lobbyConnected = ref(false);
 
 // Toasts & Logs
 const toasts = ref<ToastItem[]>([]);
@@ -145,20 +115,6 @@ const playerIsVerified = computed(
 );
 const playerAvatarUrl = computed(() => playerCard.value?.avatar ?? null);
 const allServicesReady = computed(() => steamConnected.value && acActive.value && csRunning.value);
-
-const filteredLobbies = computed(() => {
-  const q = searchQuery.value.toLowerCase().trim();
-  if (!q) return initialLobbies;
-  return initialLobbies.filter((l) =>
-    `${l.team} ${l.captain} ${l.map}`.toLowerCase().includes(q)
-  );
-});
-
-const connectUri = computed(() => {
-  if (!selectedLobby.value) return "steam://connect/...";
-  const lastOctet = ((selectedLobby.value.id * 13) % 200) + 20;
-  return `steam://connect/45.189.72.${lastOctet}:27015`;
-});
 
 function addLog(level: LogEntry["level"], message: string, detail?: string) {
   const timestamp = new Date().toLocaleTimeString("pt-BR", { hour12: false });
@@ -295,30 +251,6 @@ async function openOtherPlayerProfile(playerId: string) {
 function selectDevView(view: "injection" | "logs" | "debuger") {
   activeView.value = view;
   devMenuOpen.value = false;
-}
-
-function joinLobby(lobby: LobbyItem) {
-  selectedLobby.value = lobby;
-  connectingLobby.value = false;
-  lobbyConnected.value = false;
-  addLog("info", `Solicitação de conexão preparada para ${lobby.team}.`);
-}
-
-function confirmJoin() {
-  if (!selectedLobby.value) return;
-  if (!steamConnected.value) {
-    notify("A Steam precisa estar conectada para entrar na sala.", "warn");
-    return;
-  }
-  connectingLobby.value = true;
-  setTimeout(() => {
-    connectingLobby.value = false;
-    lobbyConnected.value = true;
-    notify(`Conexão com ${selectedLobby.value?.team} solicitada (simulação).`, "success");
-    setTimeout(() => {
-      selectedLobby.value = null;
-    }, 1200);
-  }, 900);
 }
 
 function clearLogs() {
@@ -771,156 +703,13 @@ onUnmounted(() => {
       </aside>
 
       <section class="view-host">
-        <!-- LOBBY GC (sem iframe, usando os cards do protótipo) -->
-        <div v-if="activeView === 'lobby'" class="scroll-area" style="flex: 1; padding: 24px">
-          <div style="max-width: 1180px; margin: 0 auto">
-            <div class="lobby-toolbar">
-              <div>
-                <div class="tag" style="color: #a3e635">COMPETITIVE LOBBIES</div>
-                <h2 style="font-size: 22px; font-weight: 800; margin: 4px 0 0">
-                  Salas disponíveis<span style="color: #a3e635">.</span>
-                </h2>
-              </div>
-              <div style="display: flex; align-items: center; gap: 10px">
-                <input
-                  v-model="searchQuery"
-                  class="search-input"
-                  placeholder="Filtrar por time, capitão ou mapa..."
-                />
-                <span
-                  class="tag"
-                  style="
-                    padding: 7px 11px;
-                    border-radius: 7px;
-                    background: #121822;
-                    border: 1px solid #26303f;
-                    color: #a3e635;
-                  "
-                >
-                  {{ String(filteredLobbies.length).padStart(2, "0") }} SALAS
-                </span>
-              </div>
-            </div>
-
-            <div class="lobby-grid">
-              <article v-for="l in filteredLobbies" :key="l.id" class="lobby-card">
-                <div class="map-art" :class="`map-${l.map.toLowerCase()}`">
-                  <span
-                    class="tag"
-                    style="
-                      position: absolute;
-                      top: 10px;
-                      right: 10px;
-                      background: rgba(0, 0, 0, 0.45);
-                      border: 1px solid rgba(255, 255, 255, 0.12);
-                      border-radius: 5px;
-                      padding: 3px 7px;
-                      color: rgba(255, 255, 255, 0.85);
-                    "
-                  >
-                    {{ l.badge }}
-                  </span>
-                  <span class="map-label">{{ l.map }}</span>
-                </div>
-
-                <div style="padding: 14px">
-                  <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
-                    <div style="min-width: 0">
-                      <h3 style="font-size: 13px; font-weight: 800; color: #f1f5f9; margin: 0">
-                        {{ l.team }}
-                      </h3>
-                      <p style="font-size: 10px; color: #64748b; margin: 4px 0 0">
-                        Capitão <span style="color: #cbd5e1">{{ l.captain }}</span>
-                      </p>
-                    </div>
-                    <span
-                      class="tag"
-                      style="
-                        border-radius: 5px;
-                        background: #27313e;
-                        padding: 4px 8px;
-                        color: #7dd3fc;
-                        flex-shrink: 0;
-                      "
-                    >
-                      LVL {{ l.level }}
-                    </span>
-                  </div>
-
-                  <div
-                    style="
-                      display: grid;
-                      grid-template-columns: repeat(3, 1fr);
-                      gap: 8px;
-                      margin-top: 14px;
-                      padding: 10px 0;
-                      border-top: 1px solid #293340;
-                      border-bottom: 1px solid #293340;
-                    "
-                  >
-                    <div>
-                      <div class="tag" style="color: #64748b">VAGAS</div>
-                      <div class="mono" style="font-size: 11px; font-weight: 700; color: #e2e8f0; margin-top: 3px">
-                        {{ l.slots }}
-                      </div>
-                    </div>
-                    <div>
-                      <div class="tag" style="color: #64748b">PING</div>
-                      <div class="mono" style="font-size: 11px; font-weight: 700; color: #bef264; margin-top: 3px">
-                        {{ l.ping }}ms
-                      </div>
-                    </div>
-                    <div>
-                      <div class="tag" style="color: #64748b">MAPA</div>
-                      <div style="font-size: 11px; font-weight: 700; color: #e2e8f0; margin-top: 3px">
-                        {{ l.map }}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
-                    v-if="statsEnabled"
-                    class="mono"
-                    style="
-                      display: flex;
-                      align-items: center;
-                      justify-content: space-between;
-                      padding: 8px 0 0;
-                      font-size: 10px;
-                      color: #94a3b8;
-                    "
-                  >
-                    <span>Winrate: <b style="color: #bef264">{{ l.wr }}</b></span>
-                    <span>K/D Médio: <b style="color: #e2e8f0">{{ l.kd }}</b></span>
-                  </div>
-
-                  <button
-                    style="
-                      width: 100%;
-                      margin-top: 12px;
-                      border-radius: 7px;
-                      background: #293b2a;
-                      border: 1px solid rgba(132, 204, 22, 0.25);
-                      color: #bef264;
-                      padding: 9px 10px;
-                      font-size: 10px;
-                      font-weight: 800;
-                      letter-spacing: 0.1em;
-                      display: inline-flex;
-                      align-items: center;
-                      justify-content: center;
-                      gap: 5px;
-                    "
-                    @click="joinLobby(l)"
-                  >
-                    ENTRAR NA SALA
-                    <ArrowUpRight :size="13" />
-                  </button>
-                </div>
-              </article>
-            </div>
-          </div>
-        </div>
+        <!-- LOBBY GC (/lobbyBeta/listRooms?region=27) -->
+        <LobbyView
+          v-if="activeView === 'lobby'"
+          :is-authenticated="isAuthenticated"
+          @notify="(msg, type) => notify(msg, type ?? 'info')"
+          @open-debuger="activeView = 'debuger'"
+        />
 
         <!-- CONFIG. DE INJEÇÃO -->
         <div v-else-if="activeView === 'injection'" class="scroll-area" style="flex: 1; padding: 28px">
@@ -1202,90 +991,6 @@ onUnmounted(() => {
         <AlertTriangle v-else-if="t.type === 'warn'" :size="15" style="flex-shrink: 0; margin-top: 1px" />
         <Info v-else :size="15" style="flex-shrink: 0; margin-top: 1px" />
         <div>{{ t.message }}</div>
-      </div>
-    </div>
-
-    <!-- Join lobby modal -->
-    <div v-if="selectedLobby" class="modal-backdrop" @click.self="selectedLobby = null">
-      <div class="panel" style="width: 100%; max-width: 420px; overflow: hidden">
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 14px 18px;
-            border-bottom: 1px solid #29313d;
-          "
-        >
-          <div style="display: flex; align-items: center; gap: 8px">
-            <RadioTower :size="16" style="color: #a3e635" />
-            <span style="font-size: 11px; font-weight: 800; letter-spacing: 0.08em">
-              CONECTAR À SALA
-            </span>
-          </div>
-          <button
-            style="border: none; background: transparent; color: #64748b"
-            @click="selectedLobby = null"
-          >
-            <X :size="16" />
-          </button>
-        </div>
-        <div style="padding: 18px">
-          <div class="tag" style="color: #a3e635">STEAM PROTOCOL</div>
-          <h3 style="font-size: 18px; font-weight: 700; margin: 6px 0 0">
-            {{ selectedLobby.team }} · {{ selectedLobby.map }}
-          </h3>
-          <p style="font-size: 11px; color: #94a3b8; margin: 4px 0 0">
-            O launcher está preparando a solicitação de conexão.
-          </p>
-          <div
-            style="
-              margin-top: 14px;
-              border-radius: 8px;
-              background: #090e14;
-              border: 1px solid #29313d;
-              padding: 12px;
-            "
-          >
-            <div class="mono" style="font-size: 9px; color: #64748b; margin-bottom: 6px">
-              ENDPOINT DE CONEXÃO
-            </div>
-            <div class="mono" style="font-size: 11px; color: #7dd3fc; word-break: break-all">
-              {{ connectUri }}
-            </div>
-          </div>
-
-          <div
-            style="margin-top: 14px; display: flex; align-items: center; gap: 8px; font-size: 11px"
-            :style="{ color: lobbyConnected ? '#bef264' : '#fcd34d' }"
-          >
-            <CheckCircle2 v-if="lobbyConnected" :size="15" />
-            <LoaderCircle v-else :size="15" />
-            <span>
-              {{
-                lobbyConnected
-                  ? "Solicitação enviada com sucesso."
-                  : connectingLobby
-                    ? "Abrindo protocolo Steam..."
-                    : "Aguardando confirmação..."
-              }}
-            </span>
-          </div>
-
-          <div style="display: flex; gap: 8px; margin-top: 18px">
-            <button class="btn-secondary" style="flex: 1" @click="selectedLobby = null">
-              CANCELAR
-            </button>
-            <button
-              class="cta"
-              style="flex: 1; height: 36px"
-              :disabled="connectingLobby || lobbyConnected"
-              @click="confirmJoin"
-            >
-              {{ lobbyConnected ? "CONCLUÍDO" : connectingLobby ? "CONECTANDO..." : "CONECTAR" }}
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   </div>

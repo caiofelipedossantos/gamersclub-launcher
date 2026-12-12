@@ -5,6 +5,7 @@ import type {
   AuthStatusEvent,
   BoxHistoryFilterResponse,
   BoxHistoryResponse,
+  LobbyListResponse,
   PersistedSession,
   PlayerCard,
   PlayerProfileBundle,
@@ -63,6 +64,10 @@ export async function getBoxHistoryByMonth(
   month: string
 ): Promise<BoxHistoryFilterResponse> {
   return invoke("get_box_history_by_month", { playerId, month });
+}
+
+export async function listLobbyRooms(region = 27): Promise<LobbyListResponse> {
+  return invoke("list_lobby_rooms", { region });
 }
 
 export async function fetchPlayerProfile(): Promise<PlayerProfileBundle> {

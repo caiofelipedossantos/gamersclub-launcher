@@ -211,6 +211,11 @@ pub async fn fetch_box_history_by_month(
     get_json_endpoint(cookies, &url, "box/historyFilterDate").await
 }
 
+pub async fn fetch_lobby_rooms(cookies: &AuthCookies, region: u32) -> Result<Value, String> {
+    let url = format!("https://gamersclub.com.br/lobbyBeta/listRooms?region={region}");
+    get_json_endpoint(cookies, &url, "lobbyBeta/listRooms").await
+}
+
 pub async fn fetch_full_player_profile(
     cookies: &AuthCookies,
 ) -> Result<PlayerProfileBundle, String> {

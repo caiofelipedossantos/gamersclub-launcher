@@ -221,6 +221,42 @@ export interface BoxHistoryResponse extends BoxHistoryFilterResponse {
   months?: string[];
 }
 
+export interface LobbyMember {
+  id?: string;
+  nick: string;
+  avatar?: string;
+  level?: string | number;
+  kdr?: number;
+}
+
+export interface LobbyRoomRaw {
+  idadmin?: string;
+  restriction?: string;
+  hasPassword?: boolean;
+  minLevelToJoin?: number;
+  maxLevelToJoin?: number;
+  region?: string;
+  game?: string;
+  preVetoedMaps?: string;
+  timeElapsedSinceCreatedAt?: string | number;
+  clanAvatar?: string;
+  lobbyID: number | string;
+  members?: Record<string, LobbyMember>;
+  numberOfPlayers?: number;
+  level?: number;
+}
+
+export interface LobbyListResponse {
+  success?: boolean;
+  message?: string;
+  lobbyList?: {
+    lobbys?: Record<string, LobbyRoomRaw>;
+    lobbyOn?: boolean;
+    inLobby?: boolean;
+    inMM?: boolean;
+  };
+}
+
 export interface LogEntry {
   id: number;
   timestamp: string;
