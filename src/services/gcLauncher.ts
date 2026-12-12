@@ -1,0 +1,56 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  AuthCookies,
+  AuthStatusEvent,
+  PlayerProfileBundle,
+  RankedEligibilityResponse,
+} from "../types/gc";
+
+export async function startSteamLogin(): Promise<void> {
+  return invoke("start_steam_login");
+}
+
+export async function syncLoginWindowCookies(): Promise<AuthCookies> {
+  return invoke("sync_login_window_cookies");
+}
+
+export async function getSessionCookies(): Promise<AuthCookies | null> {
+  return invoke("get_session_cookies");
+}
+
+export async function setManualCookies(cookieHeader: string): Promise<AuthCookies> {
+  return invoke("set_manual_cookies", { cookieHeader });
+}
+
+export async function logoutSession(): Promise<void> {
+  return invoke("logout_session");
+}
+
+export async function clearGcCookies(): Promise<number> {
+  return invoke("clear_gc_cookies");
+}
+
+export async function getRankedEligibility(): Promise<RankedEligibilityResponse> {
+  return invoke("get_ranked_eligibility");
+}
+
+export async function getPlayerCard(playerId: string): Promise<Record<string, unknown>> {
+  return invoke("get_player_card", { playerId });
+}
+
+export async function fetchPlayerProfile(): Promise<PlayerProfileBundle> {
+  return invoke("fetch_player_profile");
+}
+
+export function onAuthStatus(
+  handler: (event: AuthStatusEvent) => void
+): Promise<UnlistenFn> {
+  return listen<AuthStatusEvent>("auth:status", (e) => handler(e.payload));
+}
+
+export function onAuthSuccess(
+  handler: (cookies: AuthCookies) => void
+): Promise<UnlistenFn> {
+  return listen<AuthCookies>("auth:success", (e) => handler(e.payload));
+}
